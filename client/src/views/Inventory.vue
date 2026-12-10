@@ -238,13 +238,11 @@ export default {
   font-size: 0.875rem;
 }
 
+/* Spacing/border come from the global .card-header; only layout tweaks here.
+   flex-wrap lets the search box drop below the title on narrow screens. */
 .card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1.5rem;
-  padding: 1.25rem 1.5rem;
-  border-bottom: 1px solid #e2e8f0;
+  flex-wrap: wrap;
+  gap: var(--space-4);
 }
 
 .card-title {
@@ -258,7 +256,8 @@ export default {
   position: relative;
   display: flex;
   align-items: center;
-  min-width: 300px;
+  /* min() so the 300px floor can't exceed the card width on phones */
+  min-width: min(300px, 100%);
 }
 
 .search-icon {
