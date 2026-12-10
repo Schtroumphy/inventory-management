@@ -1,7 +1,8 @@
 <template>
-  <div class="language-switcher">
+  <div class="language-switcher" :class="[`placement-${placement}`, { 'is-compact': compact }]">
     <button
       class="language-button"
+      :title="compact ? localeName : null"
       @click="toggleDropdown"
       @blur="handleBlur"
     >
@@ -20,6 +21,7 @@
       <span class="language-label">{{ localeName }}</span>
       <svg
         class="chevron"
+        aria-hidden="true"
         :class="{ 'chevron-open': isDropdownOpen }"
         width="16"
         height="16"
@@ -59,6 +61,13 @@ import { ref } from 'vue'
 import { useI18n } from '../composables/useI18n'
 
 const { currentLocale, setLocale, availableLocales, localeName } = useI18n()
+
+defineProps({
+  // 'down' opens below the button (header use); 'up' opens above it (sidebar footer)
+  placement: { type: String, default: 'down', validator: (v) => ['down', 'up'].includes(v) },
+  // Icon-only trigger (collapsed sidebar)
+  compact: { type: Boolean, default: false }
+})
 
 const isDropdownOpen = ref(false)
 
@@ -132,6 +141,28 @@ const selectLanguage = (locale) => {
   transform: rotate(180deg);
 }
 
+/* Sidebar footer variant: full-width trigger, chevron pushed right */
+.placement-up .language-button {
+  width: 100%;
+  min-width: 0;
+}
+
+.placement-up .language-label {
+  flex: 1;
+  text-align: left;
+}
+
+/* Collapsed sidebar: globe icon only */
+.is-compact .language-label,
+.is-compact .chevron {
+  display: none;
+}
+
+.is-compact .language-button {
+  justify-content: center;
+  padding: 0.5rem;
+}
+
 .dropdown-menu {
   position: absolute;
   top: calc(100% + 0.5rem);
@@ -143,6 +174,15 @@ const selectLanguage = (locale) => {
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
   z-index: 1000;
   overflow: hidden;
+}
+
+/* Opens upward, left-aligned to the trigger so it extends rightwards over the page
+   (stays visible even when the sidebar is collapsed to 64px). */
+.placement-up .dropdown-menu {
+  top: auto;
+  bottom: calc(100% + 0.5rem);
+  left: 0;
+  right: auto;
 }
 
 .dropdown-item {
@@ -165,6 +205,11 @@ const selectLanguage = (locale) => {
 
 .dropdown-item:hover {
   background: #f8fafc;
+}
+
+/* Inset ring: the menu has overflow:hidden, so an outer ring would be clipped */
+.dropdown-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
 }
 
 .dropdown-item.active {

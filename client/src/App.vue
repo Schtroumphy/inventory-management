@@ -1,42 +1,117 @@
 <template>
-  <div class="app">
-    <header class="top-nav">
-      <div class="nav-container">
-        <div class="logo">
-          <h1>{{ t('nav.companyName') }}</h1>
-          <span class="subtitle">{{ t('nav.subtitle') }}</span>
+  <div
+    class="app-shell"
+    :class="{ 'is-collapsed': isCollapsed, 'is-drawer-open': drawerOpen }"
+  >
+    <!-- inert while the mobile drawer is off-canvas so hidden links can't take focus -->
+    <aside
+      class="sidebar"
+      aria-label="Primary"
+      :inert="isMobile && !drawerOpen"
+    >
+      <div class="sidebar-brand">
+        <div class="brand-mark" aria-hidden="true">{{ brandInitial }}</div>
+        <div class="brand-text">
+          <span class="brand-name">{{ t('nav.companyName') }}</span>
+          <span class="brand-sub">{{ t('nav.subtitle') }}</span>
         </div>
-        <nav class="nav-tabs">
-          <router-link to="/" :class="{ active: $route.path === '/' }">
-            {{ t('nav.overview') }}
-          </router-link>
-          <router-link to="/inventory" :class="{ active: $route.path === '/inventory' }">
-            {{ t('nav.inventory') }}
-          </router-link>
-          <router-link to="/orders" :class="{ active: $route.path === '/orders' }">
-            {{ t('nav.orders') }}
-          </router-link>
-          <router-link to="/spending" :class="{ active: $route.path === '/spending' }">
-            {{ t('nav.finance') }}
-          </router-link>
-          <router-link to="/demand" :class="{ active: $route.path === '/demand' }">
-            {{ t('nav.demandForecast') }}
-          </router-link>
-          <router-link to="/reports" :class="{ active: $route.path === '/reports' }">
-            Reports
-          </router-link>
-        </nav>
-        <LanguageSwitcher />
+      </div>
+
+      <nav class="sidebar-nav">
+        <router-link
+          v-for="item in navItems"
+          :key="item.to"
+          :to="item.to"
+          class="nav-item"
+          :exact-active-class="item.to === '/' ? 'is-active' : ''"
+          :active-class="item.to === '/' ? '' : 'is-active'"
+          :aria-label="t(item.labelKey)"
+          :title="isCollapsed ? t(item.labelKey) : null"
+        >
+          <svg
+            class="nav-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path v-for="(d, i) in item.icon" :key="i" :d="d" />
+          </svg>
+          <span class="nav-label">{{ t(item.labelKey) }}</span>
+        </router-link>
+      </nav>
+
+      <div class="sidebar-footer">
+        <LanguageSwitcher placement="up" :compact="isCollapsed" />
         <ProfileMenu
+          placement="up"
+          :compact="isCollapsed"
           @show-profile-details="showProfileDetails = true"
           @show-tasks="showTasks = true"
         />
+        <!-- Hidden below 1024px: tablet is always collapsed, mobile uses the drawer -->
+        <button
+          v-if="canToggleCollapse"
+          type="button"
+          class="collapse-btn"
+          :class="{ 'is-flipped': isCollapsed }"
+          :aria-label="t('nav.toggleSidebar')"
+          :aria-expanded="!isCollapsed"
+          :title="t('nav.toggleSidebar')"
+          @click="toggleCollapsed"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M11 17l-5-5 5-5" />
+            <path d="M18 17l-5-5 5-5" />
+          </svg>
+        </button>
       </div>
-    </header>
-    <FilterBar />
-    <main class="main-content">
-      <router-view />
-    </main>
+    </aside>
+
+    <!-- Only displayed (via CSS) while the mobile drawer is open -->
+    <div class="sidebar-backdrop" @click="drawerOpen = false" />
+
+    <div class="main-column">
+      <header class="topbar">
+        <button
+          type="button"
+          class="menu-btn"
+          :aria-label="t('nav.openMenu')"
+          :aria-expanded="drawerOpen"
+          @click="drawerOpen = true"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 6h16" />
+            <path d="M4 12h16" />
+            <path d="M4 18h16" />
+          </svg>
+        </button>
+        <h1 class="topbar-title">{{ currentTitle }}</h1>
+      </header>
+      <FilterBar />
+      <main class="main-content">
+        <router-view />
+      </main>
+    </div>
 
     <ProfileDetailsModal
       :is-open="showProfileDetails"
@@ -55,7 +130,8 @@
 </template>
 
 <script>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { api } from './api'
 import { useAuth } from './composables/useAuth'
 import { useI18n } from './composables/useI18n'
@@ -64,6 +140,39 @@ import ProfileMenu from './components/ProfileMenu.vue'
 import ProfileDetailsModal from './components/ProfileDetailsModal.vue'
 import TasksModal from './components/TasksModal.vue'
 import LanguageSwitcher from './components/LanguageSwitcher.vue'
+
+// Single source for sidebar items (icon paths are 24x24 stroke paths)
+const NAV_ITEMS = [
+  { to: '/', labelKey: 'nav.overview', icon: ['M3 3h7v9H3z', 'M14 3h7v5h-7z', 'M14 12h7v9h-7z', 'M3 16h7v5H3z'] },
+  { to: '/inventory', labelKey: 'nav.inventory', icon: ['M21 8l-9-5-9 5 9 5 9-5z', 'M3 8v8l9 5 9-5V8', 'M12 13v8'] },
+  { to: '/orders', labelKey: 'nav.orders', icon: ['M9 5h6', 'M9 3h6v4H9z', 'M7 5H5v16h14V5h-2', 'M9 12h6', 'M9 16h4'] },
+  { to: '/spending', labelKey: 'nav.finance', icon: ['M3 7h18v13H3z', 'M3 7l3-4h12l3 4', 'M16 13h2'] },
+  { to: '/demand', labelKey: 'nav.demandForecast', icon: ['M3 17l6-6 4 4 8-8', 'M14 7h7v7'] },
+  { to: '/reports', labelKey: 'nav.reports', icon: ['M4 20V10', 'M10 20V4', 'M16 20v-7', 'M3 20h18'] }
+]
+
+const COLLAPSE_KEY = 'sidebar-collapsed'
+
+// localStorage can throw (private mode, blocked storage), so always guard it
+const readCollapsedPref = () => {
+  try {
+    return localStorage.getItem(COLLAPSE_KEY) === '1'
+  } catch (err) {
+    return false
+  }
+}
+
+const writeCollapsedPref = (value) => {
+  try {
+    localStorage.setItem(COLLAPSE_KEY, value ? '1' : '0')
+  } catch (err) {
+    // Preference just won't persist
+  }
+}
+
+// Breakpoints must match the CSS media queries below
+const MOBILE_QUERY = '(max-width: 767px)'
+const TABLET_QUERY = '(min-width: 768px) and (max-width: 1023px)'
 
 export default {
   name: 'App',
@@ -146,10 +255,79 @@ export default {
       }
     }
 
-    onMounted(loadTasks)
+    // --- Sidebar shell state ---
+    const route = useRoute()
+    const collapsedPref = ref(readCollapsedPref())
+    const drawerOpen = ref(false)
+
+    const mobileMql = window.matchMedia(MOBILE_QUERY)
+    const tabletMql = window.matchMedia(TABLET_QUERY)
+    const isMobile = ref(mobileMql.matches)
+    const isTablet = ref(tabletMql.matches)
+
+    // Collapse interplay: desktop honours the saved preference, tablet is always
+    // icon-only, and mobile is never "collapsed" (the drawer always shows labels
+    // even if the desktop preference is collapsed).
+    const isCollapsed = computed(() => {
+      if (isMobile.value) return false
+      if (isTablet.value) return true
+      return collapsedPref.value
+    })
+    const canToggleCollapse = computed(() => !isMobile.value && !isTablet.value)
+
+    const toggleCollapsed = () => {
+      collapsedPref.value = !collapsedPref.value
+      writeCollapsedPref(collapsedPref.value)
+    }
+
+    const onMobileChange = (e) => {
+      isMobile.value = e.matches
+      // Leaving mobile width while the drawer is open would leave a stuck backdrop/scroll lock
+      if (!e.matches) drawerOpen.value = false
+    }
+    const onTabletChange = (e) => { isTablet.value = e.matches }
+
+    // Normalize trailing slashes so '/inventory/' still matches its nav item
+    const currentPath = computed(() => route.path.replace(/\/+$/, '') || '/')
+    const currentTitle = computed(() => {
+      const item = NAV_ITEMS.find(i => i.to === currentPath.value)
+      return item ? t(item.labelKey) : ''
+    })
+    const brandInitial = computed(() => Array.from(t('nav.companyName'))[0] || '')
+
+    // Close the drawer on navigation
+    watch(() => route.path, () => { drawerOpen.value = false })
+    // Lock body scroll while the drawer is open
+    watch(drawerOpen, (open) => { document.body.style.overflow = open ? 'hidden' : '' })
+
+    const onKeydown = (e) => {
+      if (e.key === 'Escape') drawerOpen.value = false
+    }
+
+    onMounted(() => {
+      loadTasks()
+      window.addEventListener('keydown', onKeydown)
+      mobileMql.addEventListener('change', onMobileChange)
+      tabletMql.addEventListener('change', onTabletChange)
+    })
+
+    onBeforeUnmount(() => {
+      window.removeEventListener('keydown', onKeydown)
+      mobileMql.removeEventListener('change', onMobileChange)
+      tabletMql.removeEventListener('change', onTabletChange)
+      document.body.style.overflow = ''
+    })
 
     return {
       t,
+      navItems: NAV_ITEMS,
+      isCollapsed,
+      isMobile,
+      canToggleCollapse,
+      toggleCollapsed,
+      drawerOpen,
+      currentTitle,
+      brandInitial,
       showProfileDetails,
       showTasks,
       tasks,
@@ -162,6 +340,79 @@ export default {
 </script>
 
 <style>
+/* Design tokens. Neutrals/status map to the CLAUDE.md design system (slate + green/blue/yellow/red). */
+:root {
+  /* Neutrals (slate) */
+  --color-bg: #f8fafc;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f1f5f9;
+  --color-border: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+  --color-text: #0f172a;
+  --color-text-secondary: #334155;
+  --color-text-muted: #64748b;
+  --color-text-subtle: #94a3b8;
+
+  /* Accent */
+  --color-accent: #2563eb;
+  --color-accent-hover: #1d4ed8;
+  --color-accent-soft: #eff6ff;
+
+  /* Status: soft background + strong text pairs */
+  --color-success: #059669;  --color-success-soft: #d1fae5;  --color-success-text: #065f46;
+  --color-info: #2563eb;     --color-info-soft: #dbeafe;     --color-info-text: #1e40af;
+  --color-warning: #d97706;  --color-warning-soft: #fef3c7;  --color-warning-text: #92400e;
+  --color-danger: #dc2626;   --color-danger-soft: #fee2e2;   --color-danger-text: #991b1b;
+
+  /* Spacing: 4px base scale */
+  --space-1: 0.25rem;  /* 4  */
+  --space-2: 0.5rem;   /* 8  */
+  --space-3: 0.75rem;  /* 12 */
+  --space-4: 1rem;     /* 16 */
+  --space-5: 1.25rem;  /* 20 */
+  --space-6: 1.5rem;   /* 24 */
+  --space-8: 2rem;     /* 32 */
+  --space-10: 2.5rem;  /* 40 */
+  --space-12: 3rem;    /* 48 */
+
+  /* Radii */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-full: 999px;
+
+  /* Shadows: keep subtle */
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.12);
+  --ring: 0 0 0 3px rgba(37, 99, 235, 0.25);
+
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 1.875rem;
+
+  /* Layout */
+  --sidebar-w: 240px;
+  --sidebar-w-collapsed: 64px;
+  --topbar-h: 56px;
+  --content-max: 1440px;
+  --transition: 150ms ease;
+
+  /* Layers */
+  --z-topbar: 100;
+  --z-backdrop: 190;
+  --z-sidebar: 200;
+  --z-dropdown: 1000;
+  --z-modal: 2000;
+}
+
 * {
   margin: 0;
   padding: 0;
@@ -169,201 +420,401 @@ export default {
 }
 
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-  background: #f8fafc;
-  color: #1e293b;
+  font-family: var(--font-sans);
+  background: var(--color-bg);
+  color: var(--color-text);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-.app {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
+/* Visible keyboard focus ring everywhere (zero specificity so components can override) */
+:where(a, button, select, input, textarea, [tabindex]):focus-visible {
+  outline: 2px solid transparent; /* transparent outline is still drawn in forced-colors mode */
+  box-shadow: var(--ring);
 }
 
-.top-nav {
-  background: #ffffff;
-  border-bottom: 1px solid #e2e8f0;
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05);
+/* ---------- App shell ---------- */
+
+.app-shell {
+  display: grid;
+  /* minmax(0, 1fr): lets the main column shrink below its content's min width,
+     so wide tables scroll inside .table-container instead of stretching the page */
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  min-height: 100vh;
+  transition: grid-template-columns var(--transition);
+}
+
+.app-shell.is-collapsed {
+  grid-template-columns: var(--sidebar-w-collapsed) minmax(0, 1fr);
+}
+
+.sidebar {
+  /* sticky + 100vh keeps the sidebar pinned while only the main column scrolls */
   position: sticky;
   top: 0;
-  z-index: 100;
+  height: 100vh;
+  height: 100dvh; /* excludes mobile browser chrome; 100vh stays as fallback */
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
+  /* Creates a stacking context at 200: dropdowns inside (z 1000) stay above the topbar
+     but modals (z 2000, rendered outside the sidebar) still sit above everything */
+  z-index: var(--z-sidebar);
 }
 
-.nav-container {
-  max-width: 1600px;
-  margin: 0 auto;
+.sidebar-brand {
   display: flex;
   align-items: center;
-  padding: 0 2rem;
-  height: 70px;
+  gap: var(--space-3);
+  /* Same height as the topbar so the two bottom borders line up */
+  height: var(--topbar-h);
+  flex-shrink: 0;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--color-border);
 }
 
-.nav-container > .nav-tabs {
-  margin-left: auto;
-  margin-right: 1rem;
-}
-
-.nav-container > .language-switcher {
-  margin-right: 1rem;
-}
-
-.logo {
+.brand-mark {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
   display: flex;
-  align-items: baseline;
-  gap: 0.75rem;
-}
-
-.logo h1 {
-  font-size: 1.375rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  background: var(--color-text);
+  color: #ffffff;
   font-weight: 700;
-  color: #0f172a;
-  letter-spacing: -0.025em;
+  font-size: var(--text-base);
 }
 
-.subtitle {
-  font-size: 0.813rem;
-  color: #64748b;
-  font-weight: 400;
-  padding-left: 0.75rem;
-  border-left: 1px solid #e2e8f0;
-}
-
-.nav-tabs {
+.brand-text {
   display: flex;
-  gap: 0.25rem;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
 }
 
-.nav-tabs a {
-  padding: 0.625rem 1.25rem;
-  color: #64748b;
-  text-decoration: none;
-  font-weight: 500;
-  font-size: 0.938rem;
-  border-radius: 6px;
-  transition: all 0.2s ease;
+.brand-name {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--color-text);
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.brand-sub {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-nav {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sidebar-footer {
+  flex-shrink: 0;
+  border-top: 1px solid var(--color-border);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.nav-item {
   position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 36px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background var(--transition), color var(--transition);
 }
 
-.nav-tabs a:hover {
-  color: #0f172a;
-  background: #f1f5f9;
+.nav-item:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
 }
 
-.nav-tabs a.active {
-  color: #2563eb;
-  background: #eff6ff;
+.nav-item.is-active {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
 }
 
-.nav-tabs a.active::after {
+/* Left accent bar: pulled out by the nav's padding so it hugs the sidebar edge */
+.nav-item.is-active::before {
   content: '';
   position: absolute;
-  bottom: -1px;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: #2563eb;
+  left: calc(-1 * var(--space-3));
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--color-accent);
+}
+
+.nav-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.nav-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.collapse-btn,
+.menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+
+.collapse-btn:hover,
+.menu-btn:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.collapse-btn { width: 100%; }
+.menu-btn { width: 36px; flex-shrink: 0; }
+
+.collapse-btn svg,
+.menu-btn svg {
+  width: 18px;
+  height: 18px;
+  transition: transform var(--transition);
+}
+
+.collapse-btn.is-flipped svg { transform: rotate(180deg); }
+
+/* Collapsed (desktop preference or tablet): icons only, labels become title tooltips */
+.is-collapsed .nav-label,
+.is-collapsed .brand-text {
+  display: none;
+}
+
+.is-collapsed .nav-item {
+  justify-content: center;
+  padding: 0;
+}
+
+.is-collapsed .sidebar-brand {
+  justify-content: center;
+  padding: 0;
+}
+
+.main-column {
+  display: flex;
+  flex-direction: column;
+  /* Needed so the grid track's minmax(0, 1fr) actually constrains flex children */
+  min-width: 0;
+}
+
+.topbar {
+  /* Fixed height (not min-height): FilterBar sticks at top: var(--topbar-h) right below it */
+  position: sticky;
+  top: 0;
+  z-index: var(--z-topbar);
+  height: var(--topbar-h);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-8);
+  background: rgba(248, 250, 252, 0.85);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.topbar-title {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--color-text);
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .main-content {
   flex: 1;
-  max-width: 1600px;
   width: 100%;
+  max-width: var(--content-max);
   margin: 0 auto;
-  padding: 1.5rem 2rem;
+  padding: var(--space-8);
 }
 
+/* Hamburger and backdrop only exist for the mobile drawer */
+.menu-btn,
+.sidebar-backdrop {
+  display: none;
+}
+
+/* Mobile: sidebar becomes an off-canvas drawer.
+   The drawer is position: fixed so it leaves the grid flow; the main column takes the full width.
+   Labels always show in the drawer because JS never applies .is-collapsed on mobile. */
+@media (max-width: 767px) {
+  .app-shell,
+  .app-shell.is-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: var(--sidebar-w);
+    max-width: 85vw;
+    transform: translateX(-100%);
+    transition: transform var(--transition);
+  }
+
+  .is-drawer-open .sidebar {
+    transform: none;
+    box-shadow: var(--shadow-lg);
+  }
+
+  .menu-btn {
+    display: inline-flex;
+  }
+
+  .is-drawer-open .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    /* Sits just under the sidebar (200) but over the sticky topbar (100) */
+    z-index: var(--z-backdrop);
+    background: rgba(15, 23, 42, 0.4);
+  }
+
+  .topbar {
+    padding: 0 var(--space-4);
+  }
+
+  .main-content {
+    padding: var(--space-4);
+  }
+}
+
+/* ---------- Shared page classes used by views ---------- */
+
 .page-header {
-  margin-bottom: 1.5rem;
+  margin-bottom: var(--space-6);
 }
 
 .page-header h2 {
-  font-size: 1.875rem;
+  font-size: var(--text-2xl);
   font-weight: 700;
-  color: #0f172a;
-  margin-bottom: 0.375rem;
+  color: var(--color-text);
+  margin-bottom: var(--space-1);
   letter-spacing: -0.025em;
 }
 
 .page-header p {
-  color: #64748b;
-  font-size: 0.938rem;
+  color: var(--color-text-muted);
+  font-size: var(--text-base);
 }
 
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 1.25rem;
-  margin-bottom: 1.5rem;
+  /* 240px floor lets four stat cards share a row at 1440; min(..., 100%) keeps one column from overflowing on phones */
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: var(--space-5);
+  margin-bottom: var(--space-6);
 }
 
 .stat-card {
-  background: white;
-  padding: 1.25rem;
-  border-radius: 10px;
-  border: 1px solid #e2e8f0;
-  transition: all 0.2s ease;
+  background: var(--color-surface);
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  transition: border-color var(--transition), box-shadow var(--transition);
 }
 
 .stat-card:hover {
-  border-color: #cbd5e1;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+  border-color: var(--color-border-strong);
+  box-shadow: var(--shadow-md);
 }
 
 .stat-label {
-  color: #64748b;
-  font-size: 0.875rem;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 0.625rem;
+  letter-spacing: 0.05em;
+  margin-bottom: var(--space-2);
 }
 
 .stat-value {
-  font-size: 2.25rem;
+  font-size: var(--text-3xl);
   font-weight: 700;
-  color: #0f172a;
+  color: var(--color-text);
   letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
 }
 
 .stat-card.warning .stat-value {
-  color: #ea580c;
+  color: var(--color-warning);
 }
 
 .stat-card.success .stat-value {
-  color: #059669;
+  color: var(--color-success);
 }
 
 .stat-card.danger .stat-value {
-  color: #dc2626;
+  color: var(--color-danger);
 }
 
 .stat-card.info .stat-value {
-  color: #2563eb;
+  color: var(--color-info);
 }
 
 .card {
-  background: white;
-  border-radius: 10px;
-  padding: 1.25rem;
-  border: 1px solid #e2e8f0;
-  margin-bottom: 1.25rem;
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  margin-bottom: var(--space-5);
 }
 
 .card-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 1rem;
-  padding-bottom: 0.875rem;
-  border-bottom: 1px solid #e2e8f0;
+  margin-bottom: var(--space-4);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .card-title {
-  font-size: 1.125rem;
+  font-size: var(--text-lg);
   font-weight: 700;
-  color: #0f172a;
+  color: var(--color-text);
   letter-spacing: -0.025em;
 }
 
@@ -377,110 +828,92 @@ table {
 }
 
 thead {
-  background: #f8fafc;
-  border-top: 1px solid #e2e8f0;
-  border-bottom: 1px solid #e2e8f0;
+  background: var(--color-bg);
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 th {
   text-align: left;
-  padding: 0.5rem 0.75rem;
+  padding: var(--space-3);
   font-weight: 600;
-  color: #475569;
-  font-size: 0.75rem;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 
 td {
-  padding: 0.5rem 0.75rem;
-  border-top: 1px solid #f1f5f9;
-  color: #334155;
-  font-size: 0.875rem;
+  padding: var(--space-3);
+  border-top: 1px solid var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
 }
 
 tbody tr {
-  transition: background-color 0.15s ease;
+  transition: background-color var(--transition);
 }
 
 tbody tr:hover {
-  background: #f8fafc;
+  background: var(--color-bg);
 }
 
 .badge {
   display: inline-block;
-  padding: 0.313rem 0.75rem;
-  border-radius: 6px;
-  font-size: 0.75rem;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+  font-size: var(--text-xs);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.025em;
 }
 
-.badge.success {
-  background: #d1fae5;
-  color: #065f46;
-}
-
-.badge.warning {
-  background: #fed7aa;
-  color: #92400e;
-}
-
-.badge.danger {
-  background: #fecaca;
-  color: #991b1b;
-}
-
-.badge.info {
-  background: #dbeafe;
-  color: #1e40af;
-}
-
+.badge.success,
 .badge.increasing {
-  background: #d1fae5;
-  color: #065f46;
+  background: var(--color-success-soft);
+  color: var(--color-success-text);
 }
 
-.badge.decreasing {
-  background: #fecaca;
-  color: #991b1b;
-}
-
-.badge.stable {
-  background: #e0e7ff;
-  color: #3730a3;
-}
-
-.badge.high {
-  background: #fecaca;
-  color: #991b1b;
-}
-
+.badge.warning,
 .badge.medium {
-  background: #fed7aa;
-  color: #92400e;
+  background: var(--color-warning-soft);
+  color: var(--color-warning-text);
 }
 
+.badge.danger,
+.badge.decreasing,
+.badge.high {
+  background: var(--color-danger-soft);
+  color: var(--color-danger-text);
+}
+
+.badge.info,
 .badge.low {
-  background: #dbeafe;
-  color: #1e40af;
+  background: var(--color-info-soft);
+  color: var(--color-info-text);
+}
+
+/* Neutral: "stable" is not a status colour, so use slate instead of the old indigo */
+.badge.stable {
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
 }
 
 .loading {
   text-align: center;
-  padding: 3rem;
-  color: #64748b;
-  font-size: 0.938rem;
+  padding: var(--space-12);
+  color: var(--color-text-muted);
+  font-size: var(--text-base);
 }
 
 .error {
-  background: #fef2f2;
+  background: var(--color-danger-soft);
   border: 1px solid #fecaca;
-  color: #991b1b;
-  padding: 1rem;
-  border-radius: 8px;
-  margin: 1rem 0;
-  font-size: 0.938rem;
+  color: var(--color-danger-text);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  margin: var(--space-4) 0;
+  font-size: var(--text-base);
 }
 </style>

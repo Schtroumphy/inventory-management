@@ -1,7 +1,8 @@
 <template>
-  <div class="profile-menu">
+  <div class="profile-menu" :class="[`placement-${placement}`, { 'is-compact': compact }]">
     <button
       class="profile-button"
+      :title="compact ? currentUser.name : null"
       @click="toggleDropdown"
       @blur="handleBlur"
     >
@@ -11,6 +12,7 @@
       <span class="profile-name">{{ currentUser.name }}</span>
       <svg
         class="chevron"
+        aria-hidden="true"
         :class="{ 'chevron-open': isDropdownOpen }"
         width="16"
         height="16"
@@ -81,6 +83,13 @@ import { useI18n } from '../composables/useI18n'
 const { currentUser, logout, getInitials } = useAuth()
 const { t } = useI18n()
 
+defineProps({
+  // 'down' opens below the button (header use); 'up' opens above it (sidebar footer)
+  placement: { type: String, default: 'down', validator: (v) => ['down', 'up'].includes(v) },
+  // Icon-only trigger (collapsed sidebar)
+  compact: { type: Boolean, default: false }
+})
+
 const isDropdownOpen = ref(false)
 const emit = defineEmits(['show-profile-details', 'show-tasks'])
 
@@ -128,6 +137,7 @@ const handleLogout = () => {
   background: white;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
+  max-width: 100%;
   cursor: pointer;
   transition: all 0.2s ease;
   font-family: inherit;
@@ -150,6 +160,7 @@ const handleLogout = () => {
   font-weight: 600;
   font-size: 0.75rem;
   letter-spacing: 0.025em;
+  flex-shrink: 0; /* keep the circle when the compact button is narrower than the avatar */
 }
 
 .profile-name {
@@ -167,6 +178,33 @@ const handleLogout = () => {
   transform: rotate(180deg);
 }
 
+/* Sidebar footer variant: full-width trigger, name truncates, chevron pushed right */
+.placement-up .profile-button {
+  width: 100%;
+  min-width: 0;
+  padding: 0.25rem 0.5rem;
+}
+
+.placement-up .profile-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Collapsed sidebar: avatar only */
+.is-compact .profile-name,
+.is-compact .chevron {
+  display: none;
+}
+
+.is-compact .profile-button {
+  justify-content: center;
+  padding: 0.25rem 0;
+}
+
 .dropdown-menu {
   position: absolute;
   top: calc(100% + 0.5rem);
@@ -178,6 +216,16 @@ const handleLogout = () => {
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
   z-index: 1000;
   overflow: hidden;
+}
+
+/* Opens upward, left-aligned to the trigger so it extends rightwards over the page.
+   Anchoring left (not right) keeps it on-screen when the sidebar is only 64px wide. */
+.placement-up .dropdown-menu {
+  top: auto;
+  bottom: calc(100% + 0.5rem);
+  left: 0;
+  right: auto;
+  max-width: calc(100vw - 2rem);
 }
 
 .dropdown-header {
@@ -248,6 +296,11 @@ const handleLogout = () => {
 
 .dropdown-item:hover {
   background: #f8fafc;
+}
+
+/* Inset ring: the menu has overflow:hidden, so an outer ring would be clipped */
+.dropdown-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
 }
 
 .dropdown-item svg {
