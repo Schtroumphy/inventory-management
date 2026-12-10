@@ -46,6 +46,32 @@
 
       <div class="sidebar-footer">
         <LanguageSwitcher placement="up" :compact="isCollapsed" />
+        <button
+          type="button"
+          class="theme-btn"
+          :aria-label="isDark ? t('nav.switchToLight') : t('nav.switchToDark')"
+          :aria-pressed="isDark"
+          :title="isDark ? t('nav.switchToLight') : t('nav.switchToDark')"
+          @click="toggleTheme"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <!-- Moon in light mode (action: go dark), sun in dark mode -->
+            <path v-if="!isDark" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+            <template v-else>
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+            </template>
+          </svg>
+          <span class="theme-label">{{ t('nav.theme') }}</span>
+        </button>
         <ProfileMenu
           placement="up"
           :compact="isCollapsed"
@@ -135,6 +161,7 @@ import { useRoute } from 'vue-router'
 import { api } from './api'
 import { useAuth } from './composables/useAuth'
 import { useI18n } from './composables/useI18n'
+import { useTheme } from './composables/useTheme'
 import FilterBar from './components/FilterBar.vue'
 import ProfileMenu from './components/ProfileMenu.vue'
 import ProfileDetailsModal from './components/ProfileDetailsModal.vue'
@@ -186,6 +213,8 @@ export default {
   setup() {
     const { currentUser } = useAuth()
     const { t } = useI18n()
+    const { theme, toggleTheme } = useTheme()
+    const isDark = computed(() => theme.value === 'dark')
     const showProfileDetails = ref(false)
     const showTasks = ref(false)
     const apiTasks = ref([])
@@ -320,6 +349,8 @@ export default {
 
     return {
       t,
+      isDark,
+      toggleTheme,
       navItems: NAV_ITEMS,
       isCollapsed,
       isMobile,
@@ -364,6 +395,17 @@ export default {
   --color-warning: #d97706;  --color-warning-soft: #fef3c7;  --color-warning-text: #92400e;
   --color-danger: #dc2626;   --color-danger-soft: #fee2e2;   --color-danger-text: #991b1b;
 
+  /* Extra soft/border tones used by alerts and category cards */
+  --color-danger-border: #fecaca;   --color-danger-bg: #fef2f2;
+  --color-warning-border: #fed7aa;  --color-warning-bg: #fffbeb;
+  --color-warning-border-strong: #fcd34d;
+  --color-success-border: #a7f3d0;  --color-success-bg: #f0fdf4;
+  --color-info-border: #bfdbfe;
+  --color-purple-border: #c4b5fd;   --color-purple-bg: #f5f3ff;
+
+  /* Makes native controls (scrollbars, selects, date inputs) match the theme */
+  color-scheme: light;
+
   /* Spacing: 4px base scale */
   --space-1: 0.25rem;  /* 4  */
   --space-2: 0.5rem;   /* 8  */
@@ -387,6 +429,8 @@ export default {
   --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
   --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.12);
   --ring: 0 0 0 3px rgba(37, 99, 235, 0.25);
+  --topbar-bg: rgba(248, 250, 252, 0.85);
+  --backdrop-bg: rgba(15, 23, 42, 0.4);
 
   /* Typography */
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -411,6 +455,46 @@ export default {
   --z-sidebar: 200;
   --z-dropdown: 1000;
   --z-modal: 2000;
+}
+
+/* Dark theme: only color tokens are overridden; everything else is shared.
+   Status "soft" backgrounds become deep tinted surfaces and the matching
+   "text" tokens become light tints so badges keep readable contrast. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-bg: #0b1120;
+  --color-surface: #111a2e;
+  --color-surface-muted: #1b2740;
+  --color-border: #2a3650;
+  --color-border-strong: #3b4a68;
+  --color-text: #f1f5f9;
+  --color-text-secondary: #cbd5e1;
+  --color-text-muted: #94a3b8;
+  --color-text-subtle: #64748b;
+
+  --color-accent: #60a5fa;
+  --color-accent-hover: #93c5fd;
+  --color-accent-soft: rgba(96, 165, 250, 0.16);
+
+  --color-success: #34d399;  --color-success-soft: rgba(16, 185, 129, 0.18);  --color-success-text: #6ee7b7;
+  --color-info: #60a5fa;     --color-info-soft: rgba(59, 130, 246, 0.2);      --color-info-text: #93c5fd;
+  --color-warning: #fbbf24;  --color-warning-soft: rgba(245, 158, 11, 0.18);  --color-warning-text: #fcd34d;
+  --color-danger: #f87171;   --color-danger-soft: rgba(239, 68, 68, 0.18);    --color-danger-text: #fca5a5;
+
+  --color-danger-border: rgba(239, 68, 68, 0.4);   --color-danger-bg: rgba(239, 68, 68, 0.1);
+  --color-warning-border: rgba(245, 158, 11, 0.4); --color-warning-bg: rgba(245, 158, 11, 0.1);
+  --color-warning-border-strong: rgba(245, 158, 11, 0.55);
+  --color-success-border: rgba(16, 185, 129, 0.4); --color-success-bg: rgba(16, 185, 129, 0.1);
+  --color-info-border: rgba(59, 130, 246, 0.4);
+  --color-purple-border: rgba(139, 92, 246, 0.45); --color-purple-bg: rgba(139, 92, 246, 0.12);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --ring: 0 0 0 3px rgba(96, 165, 250, 0.35);
+  --topbar-bg: rgba(11, 17, 32, 0.85);
+  --backdrop-bg: rgba(0, 0, 0, 0.6);
 }
 
 * {
@@ -483,7 +567,8 @@ body {
   justify-content: center;
   border-radius: var(--radius-md);
   background: var(--color-text);
-  color: #ffffff;
+  /* Text token flips light in dark mode, so the glyph must use the page bg to stay visible */
+  color: var(--color-bg);
   font-weight: 700;
   font-size: var(--text-base);
 }
@@ -601,6 +686,39 @@ body {
 }
 
 .collapse-btn { width: 100%; }
+
+/* Theme toggle: full-width row with icon + label; label hides when the sidebar is collapsed */
+.theme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+
+.theme-btn:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.theme-btn svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.is-collapsed .theme-label { display: none; }
+.is-collapsed .theme-btn { justify-content: center; padding: 0; }
 .menu-btn { width: 36px; flex-shrink: 0; }
 
 .collapse-btn svg,
@@ -645,7 +763,7 @@ body {
   align-items: center;
   gap: var(--space-3);
   padding: 0 var(--space-8);
-  background: rgba(248, 250, 252, 0.85);
+  background: var(--topbar-bg);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--color-border);
@@ -709,7 +827,7 @@ body {
     inset: 0;
     /* Sits just under the sidebar (200) but over the sticky topbar (100) */
     z-index: var(--z-backdrop);
-    background: rgba(15, 23, 42, 0.4);
+    background: var(--backdrop-bg);
   }
 
   .topbar {
@@ -909,7 +1027,7 @@ tbody tr:hover {
 
 .error {
   background: var(--color-danger-soft);
-  border: 1px solid #fecaca;
+  border: 1px solid var(--color-danger-border);
   color: var(--color-danger-text);
   padding: var(--space-4);
   border-radius: var(--radius-md);

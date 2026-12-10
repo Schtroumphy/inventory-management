@@ -10,6 +10,9 @@ export default {
     subtitle: '在庫管理システム',
     reports: 'レポート',
     toggleSidebar: 'サイドバーの切り替え',
+    theme: 'ダークモード',
+    switchToDark: 'ダークモードに切り替え',
+    switchToLight: 'ライトモードに切り替え',
     openMenu: 'メニューを開く'
   },
 
