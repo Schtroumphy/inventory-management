@@ -10,6 +10,9 @@ export default {
     subtitle: 'Inventory Management System',
     reports: 'Reports',
     toggleSidebar: 'Toggle sidebar',
+    theme: 'Dark mode',
+    switchToDark: 'Switch to dark mode',
+    switchToLight: 'Switch to light mode',
     openMenu: 'Open menu'
   },
 
